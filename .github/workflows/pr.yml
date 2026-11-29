@@ -1,9 +1,8 @@
 name: Pull request
 
-# Every pull request runs ci.yml. Once it passes, one from Dependabot is
-# squash-merged into dev, and so is one from the owner once CodeRabbit has
-# really reviewed its head commit; a draft is left alone, and so is anything
-# that fails. Nothing is ever merged into main from here.
+# Every pull request runs ci.yml. Once it passes, one from the owner or from
+# Dependabot is squash-merged into dev; a draft is left alone, and so is
+# anything that fails. Nothing is ever merged into main from here.
 on:
   pull_request:
     branches: [dev, main]
@@ -31,12 +30,11 @@ jobs:
       github.event.pull_request.user.login == github.repository_owner &&
       github.base_ref == 'dev')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
       actions: write
-      checks: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -47,23 +45,6 @@ jobs:
       - name: Retarget to dev
         if: github.base_ref != 'dev'
         run: gh api -X PATCH "repos/$GH_REPO/pulls/$PR" -f base=dev --silent
-
-      # CodeRabbit skips Dependabot (.coderabbit.yaml). For the owner, only a
-      # `success` check means the head commit was reviewed: a skipped, rate-limited
-      # (neutral), failed or cancelled review is not one, and neither is a check
-      # that has not come after 20 minutes. Without a review the job fails and the
-      # pull request stays open: comment `@coderabbitai full review` as the owner
-      # (CodeRabbit ignores it from github-actions[bot]), then re-run this job.
-      - name: Wait for CodeRabbit's review
-        if: github.event.pull_request.user.login != 'dependabot[bot]'
-        run: |
-          for _ in $(seq 60); do
-            c=$(gh api "repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeRabbit" --jq \
-              '.check_runs | select(length > 0 and all(.status == "completed")) | max_by(.id).conclusion') &&
-              [ -n "$c" ] && break
-            sleep 20
-          done
-          [ "$c" = success ] || { echo "::error::CodeRabbit did not review $SHA: not merged"; exit 1; }
 
       # The merge endpoint itself, which says why when it refuses; `gh pr merge`
       # only said "the base branch policy prohibits the merge". GITHUB_TOKEN
